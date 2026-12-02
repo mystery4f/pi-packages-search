@@ -4,6 +4,7 @@ import { searchPackages, getPackageDetail, listPackages, getStats } from "../db/
 import { runCrawler } from "../crawler";
 import { extractManifestTools } from "../crawler/detail-parser";
 import { FAILED_PATH } from "../shared/config";
+import { formatProgress } from "./progress-line";
 import { readFileSync, existsSync } from "node:fs";
 
 /** 读取 failed.json，返回失败摘要（含原因，最多展示 5 个）*/
@@ -143,48 +144,21 @@ export default function (pi: any) {
   // ── 后台爬取基础设施：handler 立即返回，不阻塞 pi 主输入循环 ──
   // pi 对命令 handler 是 await 的（interactive-mode 主循环串行 await prompt），
   // 在 handler 里直接 await runCrawler 会把整个 TUI 卡住直到爬取结束（表现为"冻结"）。
-  const STATUS_KEY = "pi-pkg-search";
+  const WIDGET_KEY = "pi-pkg-search";
   let activeCrawl: AbortController | null = null;
 
-  /** 节流状态栏日志：进度条 → setStatus，阶段头/补漏提示 → notify */
+  /** 爬取日志 → 输入框上方一行进度（200ms 节流）；阶段切换不再弹通知 */
   function makeCrawlLogger(ui: any): (msg: string) => void {
-    let lastStatusMs = 0;
+    let lastWidgetMs = 0;
     const THROTTLE_MS = 200;
     return (msg: string) => {
       if (!ui) return;
-      const trimmed = msg.replace(/\r/g, "").trim();
-      if (!trimmed) return;
-
-      // 进度条 → setStatus（单行紧凑）
-      if (/^\[?\d{1,3}%/.test(trimmed) || /列表页\s*\d+\/\d+/.test(trimmed)) {
-        const now = Date.now();
-        if (now - lastStatusMs < THROTTLE_MS) return;
-        lastStatusMs = now;
-        const compact = trimmed
-          .replace(/\[?\s*(\d+)%\]?\s*(\d+)\/(\d+)\s+([\d.]+)\/s\s+剩余\s*~(\d+)s\s+失败\s*(\d+)\s+并发\s*(\d+)/,
-            "$1% $2/$3 $4/s ←$5s 失败$6")
-          .replace(/列表页\s*(\d+)\/(\d+)\s*\((\d+)\s*包\)/, "列表 $1/$2 ($3包)");
-        ui.setStatus?.(STATUS_KEY, compact);
-        return;
-      }
-      // 阶段头 → notify（简短一次性）
-      if (/^[📋🌐🔍🔧]/.test(trimmed)) {
-        const short = trimmed.replace(/^📋 阶段 A: 爬取列表页\.\.\.$/, "📋 扫描列表")
-          .replace(/^🌐 阶段 C: 爬取详情页.*$/, "🌐 拉取详情")
-          .replace(/^🔧 补漏模式.*$/, "🔧 补漏")
-          .replace(/^🔧 全量模式.*$/, "🔧 全量爬取")
-          .replace(/^🔍 阶段 B:.*$/, "🔍 增量对比");
-        ui.notify?.(short, "info");
-        return;
-      }
-      // 补漏提示 / 统计行 → notify
-      if (/^[🔄]/.test(trimmed) || (trimmed.includes("补漏") && /需爬/.test(trimmed))) {
-        ui.notify?.(trimmed, "info");
-        return;
-      }
-      if (/^\s*发现\s*\d+\s*个包/.test(trimmed)) {
-        ui.notify?.(trimmed, "info");
-      }
+      const line = formatProgress(msg);
+      if (!line) return;
+      const now = Date.now();
+      if (now - lastWidgetMs < THROTTLE_MS) return;
+      lastWidgetMs = now;
+      ui.setWidget?.(WIDGET_KEY, [line]);
     };
   }
 
@@ -210,7 +184,7 @@ export default function (pi: any) {
           onLog,
         });
         db.close(false);
-        ui?.setStatus?.(STATUS_KEY, undefined);
+        ui?.setWidget?.(WIDGET_KEY, undefined);
         if (meta.failedCount > 0) {
           const failedSummary = await readFailedSummary();
           ui?.notify?.(`⚠ 爬取完成但 ${meta.failedCount} 个包失败: ${failedSummary}`, "warn");
@@ -219,7 +193,7 @@ export default function (pi: any) {
         }
       } catch (err: any) {
         try { db?.close(false); } catch { /* 已关闭 */ }
-        ui?.setStatus?.(STATUS_KEY, undefined);
+        ui?.setWidget?.(WIDGET_KEY, undefined);
         if (ac.signal.aborted) ui?.notify?.("🛑 爬取已中止（已完成部分已落盘，下次增量自动补齐）", "info");
         else ui?.notify?.(`❌ 爬取失败: ${err?.message ?? err}`, "error");
       } finally {
