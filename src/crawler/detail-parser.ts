@@ -16,14 +16,14 @@ function parseDownloads(text: string | null): { monthly: number; weekly: number 
   const monthly = { monthly: 0, weekly: null as number | null };
   if (!text) return monthly;
   const num = (s: string) => {
-    const m = s.match(/([\d.]+)\s*([KMB]?)/i);
+    const m = s.replace(/,/g, "").match(/([\d.]+)\s*([KMB]?)/i);
     if (!m) return 0;
     const v = parseFloat(m[1]);
     const u = m[2].toUpperCase();
     return Math.round(v * (u === "K" ? 1000 : u === "M" ? 1e6 : u === "B" ? 1e9 : 1));
   };
-  const moM = text.match(/([\d.KMB]+)\s*\/?\s*mo/i);
-  const wkM = text.match(/([\d.KMB]+)\s*\/?\s*wk/i);
+  const moM = text.match(/([\d.,KMB]+)\s*\/?\s*mo/i);
+  const wkM = text.match(/([\d.,KMB]+)\s*\/?\s*wk/i);
   monthly.monthly = moM ? num(moM[1]) : 0;
   monthly.weekly = wkM ? num(wkM[1]) : null;
   return monthly;

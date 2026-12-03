@@ -37,6 +37,12 @@ describe("detail-parser", () => {
     expect(pkg.downloadsMonthly).toBe(118300);
     expect(pkg.downloadsWeekly).toBe(17800);
   });
+  test("解析带千分位逗号的下载量", () => {
+    const html = `<dl><dt>Downloads</dt><dd>3,780/mo · 2,124/wk</dd></dl>`;
+    const pkg = parseDetailHtml(html, "pi-pretty-task");
+    expect(pkg.downloadsMonthly).toBe(3780);
+    expect(pkg.downloadsWeekly).toBe(2124);
+  });
   test("解析 README 与 manifest", () => {
     const pkg = parseDetailHtml(SAMPLE, "context-mode");
     expect(pkg.readme).toContain("Context Mode");
