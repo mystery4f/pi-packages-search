@@ -8,6 +8,7 @@ import { pool } from "./pool";
 import { Writer } from "./writer";
 import { AdaptiveLimiter } from "./rate-limiter";
 import { WorkerPool } from "./worker-pool";
+import { fetchNpmKeywords } from "../shared/npm-registry";
 import {
   BASE_URL, LIST_CONCURRENCY, DETAIL_CONCURRENCY, JSON_PATH, META_PATH, FAILED_PATH,
 } from "../shared/config";
@@ -166,6 +167,7 @@ export async function runCrawler(db: DatabaseDriver, opts: CrawlOptions = {}): P
         try {
           const html = await fetchPage(`${BASE_URL}/${encodeURIComponent(name)}`, DEFAULT_RETRIES, DEFAULT_TIMEOUT, opts.signal);
           const pkg = await workers.parse(name, html);
+          pkg.keywords = await fetchNpmKeywords(name);
           const lp = listMap.get(name);
           if (lp) {
             pkg.downloadsMonthly = pkg.downloadsMonthly || lp.downloads;

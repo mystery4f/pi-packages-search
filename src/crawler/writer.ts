@@ -5,12 +5,12 @@ import { WRITE_BATCH } from "../shared/config";
 const UPSERT = `INSERT OR REPLACE INTO packages
   (name, description, readme, types, author, version, license, size, dependencies_count,
    downloads_monthly, downloads_weekly, published_at, updated_at, install_cmd, npm_url,
-   repo_url, detail_url, manifest, archived, crawled_at, detail_source)
-  VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,?,NULL)`;
+   repo_url, detail_url, manifest, keywords, archived, crawled_at, detail_source)
+  VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,?,NULL)`;
 
 const FTS_UPSERT = `INSERT INTO packages_fts
-  (rowid, name, description, readme, types, manifest_tools)
-  VALUES ((SELECT id FROM packages WHERE name=?), ?,?,?,?,?)`;
+  (rowid, name, description, readme, types, manifest_tools, keywords)
+  VALUES ((SELECT id FROM packages WHERE name=?), ?,?,?,?,?,?)`;
 
 /** 唯一写入点：攒够批次用单一事务写入，串行避免写锁竞争 */
 export class Writer {
@@ -38,11 +38,11 @@ export class Writer {
           p.name, p.description, p.readme, JSON.stringify(p.types), p.author, p.version,
           p.license, p.size, p.dependenciesCount, p.downloadsMonthly, p.downloadsWeekly,
           p.publishedAt, p.updatedAt, p.installCmd, p.npmUrl, p.repoUrl, p.detailUrl,
-          p.manifest, now,
+          p.manifest, JSON.stringify(p.keywords ?? []), now,
         );
         this.stmtFts.run(
           p.name, p.name, p.description, p.readme ?? "", JSON.stringify(p.types),
-          p.manifest ?? "",
+          p.manifest ?? "", JSON.stringify(p.keywords ?? []),
         );
       }
     });

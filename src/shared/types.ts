@@ -26,6 +26,7 @@ export interface PiPackage {
   repoUrl: string | null;
   detailUrl: string;
   manifest: string | null;     // Pi manifest JSON 串
+  keywords: string[];          // npm keywords（已剔除通用词）
   searchText: string;          // 合并搜索文本
   detailSource: string | null; // 详情来源标记: "npm" = readme 等由 registry 补充
 }

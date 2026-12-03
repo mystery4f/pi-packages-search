@@ -56,6 +56,48 @@ export async function fetchNpmRegistry(name: string): Promise<any | null> {
   return (await tryOnce()) ?? (await tryOnce());
 }
 
+/** 常见于几乎每个 pi 包的关键词，入索引只会稀释搜索 */
+const GENERIC_KEYWORDS = new Set(["pi-package", "pi-extension"]);
+
+/** 规范化 keywords：只留字符串、去重、剔除通用词，保持原顺序 */
+export function normalizeKeywords(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const item of raw) {
+    if (typeof item !== "string") continue;
+    const kw = item.trim();
+    if (!kw || GENERIC_KEYWORDS.has(kw.toLowerCase())) continue;
+    const key = kw.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(kw);
+  }
+  return out;
+}
+
+/**
+ * 取某包最新版本的 npm keywords（registry 的 `<name>/latest` 端点，只返回单个版本的
+ * manifest，比全量 packument 小得多）。失败/无 keywords 一律返回 []，不影响爬取。
+ */
+export async function fetchNpmKeywords(name: string): Promise<string[]> {
+  const url = `${registryUrl(name)}/latest`;
+  try {
+    const ac = new AbortController();
+    const timer = setTimeout(() => ac.abort(), FETCH_TIMEOUT);
+    const resp = await fetch(url, {
+      signal: ac.signal,
+      redirect: "follow",
+      headers: { accept: "application/json" },
+    });
+    clearTimeout(timer);
+    if (!resp.ok) return [];
+    return normalizeKeywords(JSON.parse(await resp.text())?.keywords);
+  } catch {
+    return [];
+  }
+}
+
 /**
  * 用 registry JSON 补充 pkg 的空字段，返回补充后的副本（不修改入参）。
  * 只填空字段；detailSource 标记为 "npm"。

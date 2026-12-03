@@ -10,7 +10,7 @@ function mk(name: string, desc: string, types: string[], dl: number): PiPackage 
     license: null, size: null, dependenciesCount: null, downloadsMonthly: dl,
     downloadsWeekly: null, publishedAt: null, updatedAt: "2026-06-01",
     installCmd: `pi install npm:${name}`, npmUrl: "", repoUrl: null, detailUrl: "",
-    manifest: null, searchText: `${name} ${desc}`, detailSource: null };
+    manifest: null, searchText: `${name} ${desc}`, detailSource: null, keywords: [] };
 }
 
 describe("query", () => {

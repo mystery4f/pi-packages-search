@@ -19,6 +19,7 @@ function rowToPkg(r: any): SearchResult {
     publishedAt: r.published_at, updatedAt: r.updated_at ?? "",
     installCmd: r.install_cmd ?? `pi install npm:${r.name}`, npmUrl: r.npm_url ?? "",
     repoUrl: r.repo_url, detailUrl: r.detail_url ?? "", manifest: r.manifest,
+    keywords: r.keywords ? JSON.parse(r.keywords) : [],
     searchText: "", detailSource: r.detail_source ?? null, id: r.id, archived: r.archived ?? 0,
   };
 }
@@ -33,7 +34,8 @@ export function searchPackages(
   const match = terms.join(" ");
   if (!match) return [];
 
-  const typeFilter = opts.type ? `AND p.types LIKE '%"${opts.type}"%'` : "";
+  // type 只来自固定枚举，仍按参数绑定；order 取自下面的白名单分支。
+  const typeFilter = opts.type ? "AND p.types LIKE ?" : "";
   let order = "ORDER BY bm25(packages_fts) ASC";
   if (opts.sort === "downloads") order = "ORDER BY p.downloads_monthly DESC";
   else if (opts.sort === "updated") order = "ORDER BY p.updated_at DESC";
@@ -43,7 +45,8 @@ export function searchPackages(
     JOIN packages p ON p.id = f.rowid
     WHERE packages_fts MATCH ? AND p.archived = 0 ${typeFilter}
     ${order} LIMIT ?`;
-  return db.prepare(sql).all(match, limit).map(rowToPkg);
+  const params = opts.type ? [match, `%"${opts.type}"%`, limit] : [match, limit];
+  return db.prepare(sql).all(...params).map(rowToPkg);
 }
 
 /**
@@ -70,7 +73,7 @@ function writeBackNpmDetail(db: DatabaseDriver, pkg: SearchResult): void {
     // 主表列名 manifest 不一致。普通 DELETE 会触发 FTS5 从 content table 读列 → 报错。
     // 改用 FTS5 special delete command（用 UPDATE 前的旧值定位索引项）再 insert 新值。
     const old = id != null
-      ? (db.prepare("SELECT name, description, readme, types, manifest FROM packages WHERE name=?").get(pkg.name) as any)
+      ? (db.prepare("SELECT name, description, readme, types, manifest, keywords FROM packages WHERE name=?").get(pkg.name) as any)
       : null;
 
     db.prepare(`
@@ -86,12 +89,12 @@ function writeBackNpmDetail(db: DatabaseDriver, pkg: SearchResult): void {
     if (id != null && old) {
       // 删除旧索引项（用旧值）
       db.prepare(
-        "INSERT INTO packages_fts(packages_fts, rowid, name, description, readme, types, manifest_tools) VALUES('delete', ?, ?, ?, ?, ?, ?)"
-      ).run(id, old.name, old.description ?? "", old.readme ?? "", old.types ?? "[]", old.manifest ?? "");
+        "INSERT INTO packages_fts(packages_fts, rowid, name, description, readme, types, manifest_tools, keywords) VALUES('delete', ?, ?, ?, ?, ?, ?, ?)"
+      ).run(id, old.name, old.description ?? "", old.readme ?? "", old.types ?? "[]", old.manifest ?? "", old.keywords ?? "[]");
       // 插入新索引项
       db.prepare(
-        "INSERT INTO packages_fts(rowid, name, description, readme, types, manifest_tools) VALUES (?, ?, ?, ?, ?, ?)"
-      ).run(id, pkg.name, pkg.description, pkg.readme ?? "", JSON.stringify(pkg.types), pkg.manifest ?? "");
+        "INSERT INTO packages_fts(rowid, name, description, readme, types, manifest_tools, keywords) VALUES (?, ?, ?, ?, ?, ?, ?)"
+      ).run(id, pkg.name, pkg.description, pkg.readme ?? "", JSON.stringify(pkg.types), pkg.manifest ?? "", JSON.stringify(pkg.keywords ?? []));
     }
   });
   tx();
@@ -101,9 +104,13 @@ export function listPackages(
   db: DatabaseDriver, opts: { type?: PkgType; sort?: SortKey; limit?: number } = {},
 ): SearchResult[] {
   const limit = opts.limit ?? 10;
-  const where = opts.type ? `WHERE archived=0 AND types LIKE '%"${opts.type}"%'` : "WHERE archived=0";
   const order = opts.sort === "updated" ? "updated_at DESC" : "downloads_monthly DESC";
-  return db.prepare(`SELECT * FROM packages ${where} ORDER BY ${order} LIMIT ?`).all(limit).map(rowToPkg);
+  // type 只来自固定枚举（PkgType），仍按参数绑定，避免拼串。
+  const sql = opts.type
+    ? `SELECT * FROM packages WHERE archived=0 AND types LIKE ? ORDER BY ${order} LIMIT ?`
+    : `SELECT * FROM packages WHERE archived=0 ORDER BY ${order} LIMIT ?`;
+  const params = opts.type ? [`%"${opts.type}"%`, limit] : [limit];
+  return db.prepare(sql).all(...params).map(rowToPkg);
 }
 
 export function getStats(db: DatabaseDriver): {

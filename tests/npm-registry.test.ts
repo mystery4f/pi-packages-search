@@ -29,7 +29,7 @@ function emptyDetailPkg(name: string): PiPackage {
     downloadsMonthly: 555, downloadsWeekly: null, publishedAt: null,
     updatedAt: "2026-04-28", installCmd: `pi install npm:${name}`,
     npmUrl: "", repoUrl: null, detailUrl: "", manifest: null,
-    searchText: "", detailSource: null,
+    searchText: "", detailSource: null, keywords: [],
   };
 }
 
